@@ -1,0 +1,286 @@
+networks:
+  reverse_proxy:
+    external: true
+  internal:
+
+volumes:
+  hdd1:
+    driver: local
+    driver_opts:
+      o: bind
+      device: '${HDDSTORAGE1}/downloads'
+      type: local
+  hdd2:
+    driver: local
+    driver_opts:
+      o: bind
+      device: '${HDDSTORAGE2}'
+      type: local
+
+x-env: &env
+  TZ: ${TZ}
+  PUID: ${PUID}
+  PGID: ${PGID}
+
+services:
+  # Torrent client
+  transmission:
+    image: 'lscr.io/linuxserver/transmission:latest'
+    container_name: transmission
+    environment:
+      <<: *env
+        # - TRANSMISSION_WEB_HOME= #optional
+        #      - USER= #optional
+        #      - PASS= #optional
+        #      - WHITELIST= #optional
+        #      - PEERPORT= #optional
+        #      - HOST_WHITELIST= #optional
+    volumes:
+      - './transmission:/config'
+      - 'hdd1:/downloads'
+      - 'hdd2:/downloads2'
+    networks:
+      - internal
+    ports:
+      - 9091:9091
+      - 51413:51413
+      - 51413:51413/udp
+    restart: unless-stopped
+
+  # Cross seed client - helps sync multiple priv trackers
+  # optional
+  cross-seed:
+    image: ghcr.io/cross-seed/cross-seed:6
+    container_name: cross-seed
+    user: '${PUID}:${PGID}' # optional but recommended
+    networks:
+      - internal
+    ports:
+      - "2468:2468"
+    volumes:
+      - './cross-seed:/config'
+      - 'hdd1:/downloads'
+      - 'hdd2:/downloads2'
+    command: daemon
+    restart: unless-stopped
+
+  # Indexer - gathers torrents from tracker sites
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    environment:
+      <<: *env
+    volumes:
+      - './prowlarr:/config'
+    restart: unless-stopped
+    networks:
+      - internal
+    ports:
+      - '9696:9696' #uncomment if you are not using the VPN
+
+# tv series aggregator / tracker
+  sonarr:
+    container_name: sonarr
+    image: 'linuxserver/sonarr:latest'
+    restart: unless-stopped
+    networks:
+      - internal
+    ports:
+      - '8989:8989'
+    environment:
+      <<: *env
+    volumes:
+      - '/etc/localtime:/etc/localtime:ro'
+      - './sonarr:/config'
+      - 'hdd1:/downloads'
+      - 'hdd2:/downloads2'
+  
+# movie aggregator / tracker
+  radarr:
+    container_name: radarr
+    image: 'linuxserver/radarr:latest'
+    restart: unless-stopped
+    networks:
+      - internal
+    ports:
+      - '7878:7878'
+    environment:
+      <<: *env
+    volumes:
+      - '/etc/localtime:/etc/localtime:ro'
+      - './radarr:/config'
+      - 'hdd1:/downloads'
+      - 'hdd2:/downloads2'
+
+# subtitles
+  bazarr:
+    container_name: bazarr
+    image: 'linuxserver/bazarr:latest'
+    restart: unless-stopped
+    environment:
+      <<: *env
+      UMASK_SET: 022
+    volumes:
+      - './bazarr:/config'
+      - 'hdd1:/downloads'
+      - 'hdd2:/downloads2'
+    networks:
+      - internal
+    ports:
+      - '6767:6767'
+
+# Plex server      
+  plex-server:
+    container_name: plex-server
+    image: 'plexinc/pms-docker:latest'
+    restart: unless-stopped
+    environment:
+      - 'TZ=${TZ}'
+    network_mode: host
+    volumes:
+      - './plex:/config'
+      - './plex-cache/transcode:/transcode'
+      - 'hdd1:/data:ro'
+      - 'hdd2:/data2:ro'
+    devices:
+      - /dev/dri:/dev/dri
+
+  # plex server monitor
+  tautulli:
+    image: linuxserver/tautulli:latest
+    container_name: tautulli
+    environment:
+      <<: *env
+    volumes:
+      - './tautulli:/config'
+    networks:
+      - internal
+    ports:
+      - 8181:8181
+    restart: unless-stopped
+
+# Auto unrar-er
+# TODO: clean up rar torrents - they use double storage
+  unpackerr:
+    image: golift/unpackerr
+    container_name: unpackerr
+    volumes:
+      - hdd2:/downloads
+    restart: always
+    user: ${PUID}:${PGID}
+    environment:
+      <<: *env
+      UN_LOG_FILE: /downloads/unpackerr.log
+      UN_SONARR_0_URL: http://sonarr:8989
+      UN_SONARR_0_API_KEY: ${UNPACKERR_SONARR_KEY}
+      UN_RADARR_0_URL: http://radarr:7878
+      UN_RADARR_0_API_KEY: ${UNPACKERR_RADARR_KEY}
+      UN_FOLDER_0_PATH: /downloads2/complete
+
+  # Open source plex - need to expose server to public internet to use off-lan
+  # Allows for offline downloads in mobile app
+  jellyfin:
+    image: jellyfin/jellyfin
+    container_name: jellyfin
+    networks:
+      - internal
+      - reverse_proxy
+    ports:
+      - 8096:8096
+      - 8920:8920 # https
+    group_add:
+      - "104" # for hw accel
+    volumes:
+      - './jellyfin:/config'
+      - './jellyfin-cache:/cache' 
+      - 'hdd1:/media'
+      - 'hdd2:/media2'
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    restart: 'unless-stopped'
+    environment:
+      <<: *env
+
+  jellystat-db:
+    image: 'postgres:15.2'
+    shm_size: 1gb
+    container_name: jellystat-db
+    restart: unless-stopped
+    environment:
+      <<: *env
+      POSTGRES_USER: ${JELLYSTAT_DB_USER}
+      POSTGRES_PASSWORD: ${JELLYSTAT_DB_PASS}
+    volumes:
+      - './jellystat-db:/var/lib/postgresql/data'
+    networks:
+      - internal
+
+  jellystat:
+    image: 'cyfershepard/jellystat:latest'
+    container_name: jellystat
+    restart: unless-stopped
+    environment:
+      <<: *env
+      POSTGRES_USER: ${JELLYSTAT_DB_USER}
+      POSTGRES_PASSWORD: ${JELLYSTAT_DB_PASS}
+      POSTGRES_IP: jellystat-db
+      POSTGRES_PORT: 5432
+      JWT_SECRET: ${JELLYSTAT_JWT_SECRET}
+    volumes:
+      - './jellystat:/app/backend/backup-data'
+    ports:
+      - '3000:3000'
+    networks:
+      - internal
+    depends_on:
+      - jellystat-db
+
+  jfa-go:
+    image: hrfee/jfa-go
+    container_name: jfa-go
+    ports:
+      - 8056:8056
+    volumes:
+      - ./jfa-go:/data
+      - ./jellyfin:/jf
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - reverse_proxy
+    restart: 'unless-stopped'
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    init: true
+    container_name: seerr
+    environment:
+      <<: *env
+      LOG_LEVEL: debug
+    ports:
+      - 5055:5055
+    volumes:
+      - './seerr:/app/config'
+    networks:
+      - reverse_proxy
+      - internal
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/status || exit 1
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+      retries: 3
+    restart: unless-stopped
+
+  wizarr:
+    container_name: wizarr
+    image: ghcr.io/wizarrrr/wizarr
+    ports:
+      - 5690:5690
+    volumes:
+      - ./wizarr:/data/database
+    networks:
+      - reverse_proxy
+      - internal
+    environment:
+      <<: *env
+      DISABLE_BUILTIN_AUTH: false #Set to true ONLY if you are using another auth provider (Authelia, Authentik, etc)
+

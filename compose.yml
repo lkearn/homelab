@@ -1,0 +1,14 @@
+#
+# networks:
+#   internal:
+#     name: "internal"
+#   reverse_proxy:
+#     name: "reverse_proxy"
+#
+include:
+  - ./dns-server/compose.yml
+  - ./kearnflix/compose.yml
+  - ./proxy/compose.yml
+  - ./immich/compose.yml
+  - ./nextcloud/compose.yml
+  - ./misc/compose.yml

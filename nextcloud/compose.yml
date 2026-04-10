@@ -1,0 +1,46 @@
+
+networks:
+  reverse_proxy:
+    external: true
+  nc_internal:
+
+x-env: &env
+  TZ: ${TZ}
+  PUID: ${PUID}
+  PGID: ${PGID}
+
+services:
+  mariadb:
+    image: lscr.io/linuxserver/mariadb
+    container_name: mariadb
+    environment:
+      <<: *env
+      MYSQL_ROOT_PASSWORD: ${NC_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${NC_MYSQL_DATABASE}
+      MYSQL_USER: ${NC_MYSQL_USER}
+      MYSQL_PASSWORD: ${NC_MYSQL_PASSWORD}
+    networks:
+      - nc_internal
+    volumes:
+      - ./mariadb:/config
+    restart: unless-stopped
+
+  nextcloud:
+    image: lscr.io/linuxserver/nextcloud:latest
+    container_name: nextcloud
+    environment:
+      <<: *env
+    volumes:
+      - './nextcloud:/config'
+      - '${HDDSTORAGE}/nextcloud:/data'
+    networks:
+      - reverse_proxy
+      - nc_internal
+
+    # ports:
+    #   - "443:443"
+    #   - "8080:80"
+    restart: unless-stopped
+    depends_on:
+      - mariadb
+

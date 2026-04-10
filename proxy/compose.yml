@@ -1,0 +1,53 @@
+networks:
+  reverse_proxy:
+    external: true
+
+services:
+
+  caddy:
+    image: caddy:latest
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    networks:
+      - reverse_proxy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/conf:/etc/caddy
+      - ./caddy/site:/srv
+      - caddy_data:/data
+      - caddy_config:/config
+
+  duckdns:
+    image: lscr.io/linuxserver/duckdns:latest
+    container_name: duckdns
+    environment:
+      - 'PUID=${PUID}'
+      - 'PGID=${PGID}'
+      - TZ=${TZ} #optional
+      - SUBDOMAINS=${DUCK_SUBDOMAIN}
+      - TOKEN=${DUCKDNS_TOKEN}
+      - UPDATE_IP=ipv4 #optional
+      - LOG_FILE=false #optional
+    volumes:
+      - ./duckdns:/config #optional
+    restart: unless-stopped
+
+  cloudflare-ddns:
+    container_name: cloudflare-ddns
+    image: oznu/cloudflare-ddns:latest
+    restart: always
+    environment:
+      - API_KEY=${CLOUDFLARE_TOKEN}
+      - ZONE=lkearn.com
+      #- SUBDOMAIN=subdomain
+      - PROXIED=false
+
+
+volumes:
+  caddy_data:
+  caddy_config:
+
