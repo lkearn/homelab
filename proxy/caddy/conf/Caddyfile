@@ -1,0 +1,26 @@
+jellyfin.kearnflix.duckdns.org, jf.flix.lkearn.com {
+	reverse_proxy jellyfin:8096
+}
+
+requests.kearnflix.duckdns.org, req.flix.lkearn.com {
+	reverse_proxy seerr:5055
+}
+
+accounts2.kearnflix.duckdns.org, acc.flix.lkearn.com {
+	reverse_proxy wizarr:5690
+}
+
+nextcloud.kearnflix.duckdns.org {
+    redir /.well-known/carddav /remote.php/dav/ 301
+    redir /.well-known/caldav /remote.php/dav/ 301
+
+    reverse_proxy nextcloud
+}
+
+immich.kearnflix.duckdns.org, photos.lkearn.com {
+	reverse_proxy immich_server:2283
+}
+
+#stats.flix.lkearn.com {
+#    reverse_proxy streamystats-app:3000
+#  }
