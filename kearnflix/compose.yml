@@ -168,6 +168,8 @@ services:
       - hdd2:/downloads
     restart: always
     user: ${PUID}:${PGID}
+    networks:
+      - internal
     environment:
       <<: *env
       UN_LOG_FILE: /downloads/unpackerr.log
